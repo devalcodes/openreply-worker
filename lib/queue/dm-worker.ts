@@ -322,6 +322,22 @@ async function processComment(job: Job<ProcessCommentJob>): Promise<void> {
   });
 
   for (const automation of automations) {
+    // Skip the connected account's own comments. The Meta webhook compares the
+    // commenter id with the entry id, but Zernio reports the author in a
+    // different id namespace than InstagramAccount.instagramId, so that check
+    // never matches here. Without this guard a public reply is read back as a
+    // brand new comment and the campaign answers itself in an endless loop.
+    const normalizeHandle = (value: string | null | undefined) =>
+      value?.trim().replace(/^@/, "").toLowerCase() ?? "";
+    if (
+      commenterName &&
+      normalizeHandle(commenterName) ===
+        normalizeHandle(automation.instagramAccount.username)
+    ) {
+      console.log(`[DM Worker] Skipping own comment ${commentId}`);
+      continue;
+    }
+
     // "Any word" campaigns fire on every comment; otherwise require a keyword hit.
     const matchResult = automation.matchAnyWord
       ? { matched: true, matchedKeyword: null }

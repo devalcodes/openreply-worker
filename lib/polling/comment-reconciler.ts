@@ -206,9 +206,18 @@ async function sweepCampaign({
 
     // Keep only comments that (a) aren't the account's own, (b) match the
     // keyword, and (c) have no reply from the account owner yet.
+    // Zernio reports author ids in a different namespace than
+    // InstagramAccount.instagramId, so the account's own comments are also
+    // recognised by username. Otherwise a public reply is swept back in as a new
+    // comment and the campaign answers itself forever.
+    const normalizeHandle = (value: string | null | undefined) =>
+      value?.trim().replace(/^@/, "").toLowerCase() ?? "";
+    const ownHandle = normalizeHandle(account.username);
     const needsAction = comments.filter((c) => {
       const authorId = c.from?.id;
+      const authorHandle = normalizeHandle(c.from?.username);
       if (!authorId || authorId === account.instagramId) return false;
+      if (ownHandle && authorHandle && authorHandle === ownHandle) return false;
 
       const matched = automation.matchAnyWord
         ? true
@@ -221,7 +230,9 @@ async function sweepCampaign({
       stat.matched += 1;
 
       const ownerReplied = (c.replies?.data ?? []).some(
-        (r) => r.from?.id === account.instagramId
+        (r) =>
+          r.from?.id === account.instagramId ||
+          (ownHandle && normalizeHandle(r.from?.username) === ownHandle)
       );
       if (ownerReplied) {
         stat.alreadyReplied += 1;

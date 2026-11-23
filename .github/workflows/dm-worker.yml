@@ -1,0 +1,78 @@
+name: DM worker
+
+# The Vercel Hobby daemon allowance cannot hold a 24/7 process: 5 active
+# CPU-hours and 420 GB-hours of provisioned memory per month, which is about
+# 17.5 days for a single 1 GiB instance. This workflow keeps the queue moving
+# instead, using free minutes on this public repository.
+#
+# A run is deliberately bounded. The worker handles SIGTERM by closing the
+# BullMQ worker, so an interrupted run leaves no half-claimed job behind.
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Never let two workers drain the same queue at once.
+concurrency:
+  group: dm-worker
+  cancel-in-progress: false
+
+jobs:
+  drain:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check that every required secret exists
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          REDIS_URL: ${{ secrets.REDIS_URL }}
+          NEXTAUTH_URL: ${{ secrets.NEXTAUTH_URL }}
+          NEXTAUTH_SECRET: ${{ secrets.NEXTAUTH_SECRET }}
+          ENCRYPTION_KEY: ${{ secrets.ENCRYPTION_KEY }}
+        run: |
+          missing=0
+          for name in DATABASE_URL REDIS_URL NEXTAUTH_URL NEXTAUTH_SECRET ENCRYPTION_KEY; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Missing repository secret: $name"
+              missing=1
+            fi
+          done
+          if [ "$missing" -ne 0 ]; then exit 1; fi
+          echo "All required secrets are present."
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --include=dev --no-audit --no-fund
+
+      - name: Generate the Prisma client
+        run: npx prisma generate
+
+      - name: Run the worker for a bounded window
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          REDIS_URL: ${{ secrets.REDIS_URL }}
+          NEXTAUTH_URL: ${{ secrets.NEXTAUTH_URL }}
+          NEXTAUTH_SECRET: ${{ secrets.NEXTAUTH_SECRET }}
+          ENCRYPTION_KEY: ${{ secrets.ENCRYPTION_KEY }}
+          META_GRAPH_API_VERSION: v25.0
+        run: |
+          set +e
+          timeout --signal=TERM --kill-after=30s 210s node --import tsx worker/dm-worker.ts
+          code=$?
+          # 124 means the window elapsed, 143 means the graceful SIGTERM landed.
+          if [ "$code" -eq 124 ] || [ "$code" -eq 143 ]; then
+            echo "Worker window finished; queue state is preserved for the next run."
+            exit 0
+          fi
+          echo "::error::Worker exited unexpectedly with code $code"
+          exit "$code"
