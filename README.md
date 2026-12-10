@@ -125,6 +125,10 @@ Built and maintained by Diwen Huang.
 
 OpenReply was initially forked from [instagram-comment-to-dm](https://github.com/im-anishraj/instagram-comment-to-dm) by [Anish Raj](https://github.com/im-anishraj), also MIT licensed, and has been substantially built upon since.
 
+## This copy
+
+This repository is a copy of OpenReply run by **Devalnath Manikandan (Deval Nath)**, an organic growth marketer and software engineer ([devalnath.com](https://www.devalnath.com), [@devalcodes](https://github.com/devalcodes)). It adds a scheduled GitHub Actions workflow, `.github/workflows/dm-worker.yml`, that drains the DM queue every five minutes on free Actions minutes. OpenReply itself is built and maintained by Diwen Huang; see Credits above.
+
 ## Star History
 
 <a href="https://www.star-history.com/?repos=diwenne%2Fopenreply&type=date&legend=top-left">
